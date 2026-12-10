@@ -12,11 +12,33 @@
 #include "common/common_types.h"
 #include "common/file_util.h"
 #include "common/swap.h"
-#include "core/core.h"
 #include "core/file_sys/romfs_reader.h"
+#include "core/loader/loader.h"
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-/// NCCH header (Note: "NCCH" appears to be a publicly unknown acronym)
+enum NCSDContentIndex { Main = 0, Manual = 1, DLP = 2, New3DSUpdate = 6, Update = 7 };
+
+struct NCSD_Partitions {
+    u32 offset;
+    u32 size;
+};
+
+struct NCSD_Header {
+    u8 signature[0x100];
+    u32_le magic;
+    u32_le media_size;
+    u8 media_id[8];
+    u8 partition_fs_type[8];
+    u8 partition_crypt_type[8];
+    NCSD_Partitions partitions[8];
+    u8 extended_header_hash[0x20];
+    u32_le additional_header_size;
+    u32_le sector_zero_offset;
+    u8 partition_flags[8];
+    u8 partition_id_table[0x40];
+    u8 reserved[0x30];
+};
+
+static_assert(sizeof(NCSD_Header) == 0x200, "NCCH header structure size is wrong");
 
 struct NCCH_Header {
     u8 signature[0x100];
@@ -73,9 +95,6 @@ struct NCCH_Header {
 
 static_assert(sizeof(NCCH_Header) == 0x200, "NCCH header structure size is wrong");
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// ExeFS (executable file system) headers
-
 struct ExeFs_SectionHeader {
     char name[8];
     u32 offset;
@@ -87,9 +106,6 @@ struct ExeFs_Header {
     u8 reserved[0x80];
     u8 hashes[8][0x20];
 };
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// ExHeader (executable file system header) headers
 
 struct ExHeader_SystemInfoFlags {
     u8 reserved[5];
@@ -149,7 +165,11 @@ struct ExHeader_StorageInfo {
 struct ExHeader_ARM11_SystemLocalCaps {
     u64_le program_id;
     u32_le core_version;
-    u8 reserved_flag;
+    union {
+        u8 n3ds_cpu_flags;
+        BitField<0, 1, u8> enable_l2_cache;
+        BitField<1, 1, u8> enable_804MHz_cpu;
+    };
     u8 n3ds_mode;
     union {
         u8 flags0;
@@ -167,12 +187,16 @@ struct ExHeader_ARM11_SystemLocalCaps {
 };
 
 struct ExHeader_ARM11_KernelCaps {
-    u32_le descriptors[28];
+    static constexpr std::size_t NUM_DESCRIPTORS = 28;
+
+    u32_le descriptors[NUM_DESCRIPTORS];
     u8 reserved[0x10];
 };
 
 struct ExHeader_ARM9_AccessControl {
-    u8 descriptors[15];
+    static constexpr std::size_t NUM_DESCRIPTORS = 15;
+
+    u8 descriptors[NUM_DESCRIPTORS];
     u8 descversion;
 };
 
@@ -194,9 +218,6 @@ struct ExHeader_Header {
 
 static_assert(sizeof(ExHeader_Header) == 0x800, "ExHeader structure size is wrong");
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FileSys namespace
-
 namespace FileSys {
 
 /**
@@ -205,10 +226,11 @@ namespace FileSys {
  */
 class NCCHContainer {
 public:
-    NCCHContainer(const std::string& filepath, u32 ncch_offset = 0);
+    NCCHContainer(const std::string& filepath, u32 ncch_offset = 0, u32 partition = 0);
     NCCHContainer() {}
 
-    Loader::ResultStatus OpenFile(const std::string& filepath, u32 ncch_offset = 0);
+    Loader::ResultStatus OpenFile(const std::string& filepath, u32 ncch_offset = 0,
+                                  u32 partition = 0);
 
     /**
      * Ensure NCCH header is loaded and ready for reading sections
@@ -335,6 +357,7 @@ private:
 
     u32 ncch_offset = 0; // Offset to NCCH header, can be 0 for NCCHs or non-zero for CIAs/NCSDs
     u32 exefs_offset = 0;
+    u32 partition = 0;
 
     std::string filepath;
     FileUtil::IOFile file;

@@ -18,6 +18,7 @@
 #include "common/swap.h"
 #include "core/global.h"
 #include "core/hle/result.h"
+#include "core/hle/service/cam/cam_params.h"
 #include "core/hle/service/service.h"
 
 namespace Core {
@@ -37,120 +38,6 @@ class Process;
 }
 
 namespace Service::CAM {
-
-enum CameraIndex {
-    OuterRightCamera = 0,
-    InnerCamera = 1,
-    OuterLeftCamera = 2,
-
-    NumCameras = 3,
-};
-
-enum class Effect : u8 {
-    None = 0,
-    Mono = 1,
-    Sepia = 2,
-    Negative = 3,
-    Negafilm = 4,
-    Sepia01 = 5,
-};
-
-enum class Flip : u8 {
-    None = 0,
-    Horizontal = 1,
-    Vertical = 2,
-    Reverse = 3,
-};
-
-enum class Size : u8 {
-    VGA = 0,
-    QVGA = 1,
-    QQVGA = 2,
-    CIF = 3,
-    QCIF = 4,
-    DS_LCD = 5,
-    DS_LCDx4 = 6,
-    CTR_TOP_LCD = 7,
-    CTR_BOTTOM_LCD = QVGA,
-};
-
-enum class FrameRate : u8 {
-    Rate_15 = 0,
-    Rate_15_To_5 = 1,
-    Rate_15_To_2 = 2,
-    Rate_10 = 3,
-    Rate_8_5 = 4,
-    Rate_5 = 5,
-    Rate_20 = 6,
-    Rate_20_To_5 = 7,
-    Rate_30 = 8,
-    Rate_30_To_5 = 9,
-    Rate_15_To_10 = 10,
-    Rate_20_To_10 = 11,
-    Rate_30_To_10 = 12,
-};
-
-enum class ShutterSoundType : u8 {
-    Normal = 0,
-    Movie = 1,
-    MovieEnd = 2,
-};
-
-enum class WhiteBalance : u8 {
-    BalanceAuto = 0,
-    Balance3200K = 1,
-    Balance4150K = 2,
-    Balance5200K = 3,
-    Balance6000K = 4,
-    Balance7000K = 5,
-    BalanceMax = 6,
-    BalanceNormal = BalanceAuto,
-    BalanceTungsten = Balance3200K,
-    BalanceWhiteFluorescentLight = Balance4150K,
-    BalanceDaylight = Balance5200K,
-    BalanceCloudy = Balance6000K,
-    BalanceHorizon = Balance6000K,
-    BalanceShade = Balance7000K,
-};
-
-enum class PhotoMode : u8 {
-    Normal = 0,
-    Portrait = 1,
-    Landscape = 2,
-    Nightview = 3,
-    Letter0 = 4,
-};
-
-enum class LensCorrection : u8 {
-    Off = 0,
-    On70 = 1,
-    On90 = 2,
-    Dark = Off,
-    Normal = On70,
-    Bright = On90,
-};
-
-enum class Contrast : u8 {
-    Pattern01 = 1,
-    Pattern02 = 2,
-    Pattern03 = 3,
-    Pattern04 = 4,
-    Pattern05 = 5,
-    Pattern06 = 6,
-    Pattern07 = 7,
-    Pattern08 = 8,
-    Pattern09 = 9,
-    Pattern10 = 10,
-    Pattern11 = 11,
-    Low = Pattern05,
-    Normal = Pattern06,
-    High = Pattern07,
-};
-
-enum class OutputFormat : u8 {
-    YUV422 = 0,
-    RGB565 = 1,
-};
 
 /// Stereo camera calibration data.
 struct StereoCameraCalibrationData {
@@ -279,7 +166,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00010040
-         *      1: ResultCode
+         *      1: Result
          */
         void StartCapture(Kernel::HLERequestContext& ctx);
 
@@ -290,7 +177,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00020040
-         *      1: ResultCode
+         *      1: Result
          */
         void StopCapture(Kernel::HLERequestContext& ctx);
 
@@ -301,7 +188,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00030080
-         *      1: ResultCode
+         *      1: Result
          *      2: 0 if not capturing, 1 if capturing
          */
         void IsBusy(Kernel::HLERequestContext& ctx);
@@ -313,7 +200,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00040040
-         *      2: ResultCode
+         *      2: Result
          */
         void ClearBuffer(Kernel::HLERequestContext& ctx);
 
@@ -324,7 +211,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00050042
-         *      1: ResultCode
+         *      1: Result
          *      2: Descriptor: Handle
          *      3: Event handle
          */
@@ -337,7 +224,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00060042
-         *      1: ResultCode
+         *      1: Result
          *      2: Descriptor: Handle
          *      3: Event handle
          */
@@ -357,7 +244,7 @@ public:
          *      6: Handle to destination process
          *  Outputs:
          *      0: 0x00070042
-         *      1: ResultCode
+         *      1: Result
          *      2: Descriptor: Handle
          *      3: Handle to event signalled when transfer finishes
          */
@@ -370,7 +257,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x00080080
-         *      1: ResultCode
+         *      1: Result
          *      2: 0 if not finished, 1 if finished
          */
         void IsFinishedReceiving(Kernel::HLERequestContext& ctx);
@@ -385,7 +272,7 @@ public:
          *      4: u16 Height
          *  Outputs:
          *      0: 0x00090040
-         *      1: ResultCode
+         *      1: Result
          * @todo figure out how the "buffer" actually works.
          */
         void SetTransferLines(Kernel::HLERequestContext& ctx);
@@ -398,7 +285,7 @@ public:
          *      2: u16 Height
          *  Outputs:
          *      0: 0x000A0080
-         *      1: ResultCode
+         *      1: Result
          *      2: Maximum number of lines that fit in the buffer
          * @todo figure out how the "buffer" actually works.
          */
@@ -414,7 +301,7 @@ public:
          *      4: u16 Height
          *  Outputs:
          *      0: 0x000B0040
-         *      1: ResultCode
+         *      1: Result
          * @todo figure out how the "buffer" actually works.
          */
         void SetTransferBytes(Kernel::HLERequestContext& ctx);
@@ -426,7 +313,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x000C0080
-         *      1: ResultCode
+         *      1: Result
          *      2: The number of bytes the buffer contains
          * @todo figure out how the "buffer" actually works.
          */
@@ -440,7 +327,7 @@ public:
          *      2: u16 Height
          *  Outputs:
          *      0: 0x000D0080
-         *      1: ResultCode
+         *      1: Result
          *      2: Maximum number of bytes that fit in the buffer
          * @todo figure out how the "buffer" actually works.
          */
@@ -454,7 +341,7 @@ public:
          *      2: u8 bool Enable trimming if true
          *  Outputs:
          *      0: 0x000E0040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetTrimming(Kernel::HLERequestContext& ctx);
 
@@ -465,7 +352,7 @@ public:
          *      1: u8 selected port
          *  Outputs:
          *      0: 0x000F0080
-         *      1: ResultCode
+         *      1: Result
          *      2: u8 bool Enable trimming if true
          */
         void IsTrimming(Kernel::HLERequestContext& ctx);
@@ -481,7 +368,7 @@ public:
          *      5: y end (exclusive)
          *  Outputs:
          *      0: 0x00100040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetTrimmingParams(Kernel::HLERequestContext& ctx);
 
@@ -493,7 +380,7 @@ public:
          *
          *  Outputs:
          *      0: 0x00110140
-         *      1: ResultCode
+         *      1: Result
          *      2: x start
          *      3: y start
          *      4: x end (exclusive)
@@ -513,7 +400,7 @@ public:
          *      5: s16 Camera height
          *  Outputs:
          *      0: 0x00120040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetTrimmingParamsCenter(Kernel::HLERequestContext& ctx);
 
@@ -524,7 +411,7 @@ public:
          *      1: u8 selected camera
          *  Outputs:
          *      0: 0x00130040
-         *      1: ResultCode
+         *      1: Result
          */
         void Activate(Kernel::HLERequestContext& ctx);
 
@@ -536,7 +423,7 @@ public:
          *      2: u8 selected context
          *  Outputs:
          *      0: 0x00140040
-         *      1: ResultCode
+         *      1: Result
          */
         void SwitchContext(Kernel::HLERequestContext& ctx);
 
@@ -549,7 +436,7 @@ public:
          *      3: u8 selected context
          *  Outputs:
          *      0: 0x001D0040
-         *      1: ResultCode
+         *      1: Result
          */
         void FlipImage(Kernel::HLERequestContext& ctx);
 
@@ -568,7 +455,7 @@ public:
          *      8: u8 selected context
          *  Outputs:
          *      0: 0x001E0040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetDetailSize(Kernel::HLERequestContext& ctx);
 
@@ -581,7 +468,7 @@ public:
          *      3: u8 selected context
          *  Outputs:
          *      0: 0x001F0040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetSize(Kernel::HLERequestContext& ctx);
 
@@ -593,7 +480,7 @@ public:
          *      2: u8 Camera framerate (`FrameRate` enum)
          *  Outputs:
          *      0: 0x00200040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetFrameRate(Kernel::HLERequestContext& ctx);
 
@@ -606,7 +493,7 @@ public:
          *      3: u8 selected context
          *  Outputs:
          *      0: 0x00220040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetEffect(Kernel::HLERequestContext& ctx);
 
@@ -619,7 +506,7 @@ public:
          *      3: u8 selected context
          *  Outputs:
          *      0: 0x00250040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetOutputFormat(Kernel::HLERequestContext& ctx);
 
@@ -631,7 +518,7 @@ public:
          *      2: u8 selected camera 2
          *  Outputs:
          *      0: 0x00280040
-         *      1: ResultCode
+         *      1: Result
          */
         void SynchronizeVsyncTiming(Kernel::HLERequestContext& ctx);
 
@@ -645,7 +532,7 @@ public:
          *      65: s64* TimingsOutput
          *  Outputs:
          *      0: 0x002A0042
-         *      1: ResultCode
+         *      1: Result
          *      2-3: Output static buffer
          */
         void GetLatestVsyncTiming(Kernel::HLERequestContext& ctx);
@@ -658,7 +545,7 @@ public:
          *      0: 0x002B0000
          *  Outputs:
          *      0: 0x002B0440
-         *      1: ResultCode
+         *      1: Result
          *      2-17: `StereoCameraCalibrationData` structure with calibration values
          */
         void GetStereoCameraCalibrationData(Kernel::HLERequestContext& ctx);
@@ -672,7 +559,7 @@ public:
          *      8-11: unused
          *  Outputs:
          *      0: 0x00330040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetPackageParameterWithoutContext(Kernel::HLERequestContext& ctx);
 
@@ -685,7 +572,7 @@ public:
          *      3-5: unused
          *  Outputs:
          *      0: 0x00340040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetPackageParameterWithContext(Kernel::HLERequestContext& ctx);
 
@@ -698,7 +585,7 @@ public:
          *      5-7: unused
          *  Outputs:
          *      0: 0x00350040
-         *      1: ResultCode
+         *      1: Result
          */
         void SetPackageParameterWithContextDetail(Kernel::HLERequestContext& ctx);
 
@@ -708,7 +595,7 @@ public:
          *      0: 0x00360000
          *  Outputs:
          *      0: 0x00360080
-         *      1: ResultCode
+         *      1: Result
          *      2: ?
          */
         void GetSuitableY2rStandardCoefficient(Kernel::HLERequestContext& ctx);
@@ -720,7 +607,7 @@ public:
          *      1: u8 Sound ID
          *  Outputs:
          *      0: 0x00380040
-         *      1: ResultCode
+         *      1: Result
          */
         void PlayShutterSound(Kernel::HLERequestContext& ctx);
 
@@ -730,7 +617,7 @@ public:
          *      0: 0x00390000
          *  Outputs:
          *      0: 0x00390040
-         *      1: ResultCode
+         *      1: Result
          */
         void DriverInitialize(Kernel::HLERequestContext& ctx);
 
@@ -740,7 +627,7 @@ public:
          *      0: 0x003A0000
          *  Outputs:
          *      0: 0x003A0040
-         *      1: ResultCode
+         *      1: Result
          */
         void DriverFinalize(Kernel::HLERequestContext& ctx);
 
@@ -766,7 +653,7 @@ private:
     void ActivatePort(int port_id, int camera_id);
 
     template <typename PackageParameterType>
-    ResultCode SetPackageParameter(const PackageParameterType& package);
+    Result SetPackageParameter(const PackageParameterType& package);
 
     struct ContextConfig {
         Flip flip{Flip::None};
@@ -794,11 +681,6 @@ private:
     private:
         template <class Archive>
         void serialize(Archive& ar, const unsigned int file_version) {
-            // For compatibility: put a nullptr here
-            if (file_version == 0) {
-                std::unique_ptr<Camera::CameraInterface> x;
-                ar& x;
-            }
             ar& contexts;
             ar& current_context;
             ar& frame_rate;
@@ -870,6 +752,7 @@ private:
     void LoadCameraImplementation(CameraConfig& camera, int camera_id);
 
     Core::System& system;
+    bool initialized{};
     std::array<CameraConfig, NumCameras> cameras;
     std::array<PortConfig, 2> ports;
     Core::TimingEventType* completion_event_callback;
@@ -877,7 +760,7 @@ private:
     std::atomic<bool> is_camera_reload_pending{false};
 
     template <class Archive>
-    void serialize(Archive& ar, const unsigned int);
+    void serialize(Archive& ar, const unsigned int file_version);
     friend class boost::serialization::access;
 };
 
@@ -888,4 +771,5 @@ void InstallInterfaces(Core::System& system);
 } // namespace Service::CAM
 
 SERVICE_CONSTRUCT(Service::CAM::Module)
+BOOST_CLASS_VERSION(Service::CAM::Module, 1)
 BOOST_CLASS_VERSION(Service::CAM::Module::CameraConfig, 1)

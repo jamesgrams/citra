@@ -82,7 +82,7 @@ void LayeredFS::Load() {
 
 LayeredFS::~LayeredFS() = default;
 
-void LayeredFS::LoadDirectory(Directory& current, u32 offset) {
+u32 LayeredFS::LoadDirectory(Directory& current, u32 offset) {
     DirectoryMetadata metadata;
     romfs->ReadFile(header.directory_metadata_table.offset + offset, sizeof(metadata),
                     reinterpret_cast<u8*>(&metadata));
@@ -92,28 +92,24 @@ void LayeredFS::LoadDirectory(Directory& current, u32 offset) {
     current.path = current.parent->path + current.name + DIR_SEP;
     directory_path_map.emplace(current.path, &current);
 
-    if (metadata.first_file_offset != 0xFFFFFFFF) {
-        LoadFile(current, metadata.first_file_offset);
+    u32 file_offset = metadata.first_file_offset;
+    while (file_offset != 0xFFFFFFFF) {
+        file_offset = LoadFile(current, file_offset);
     }
 
-    if (metadata.first_child_directory_offset != 0xFFFFFFFF) {
+    u32 child_directory_offset = metadata.first_child_directory_offset;
+    while (child_directory_offset != 0xFFFFFFFF) {
         auto child = std::make_unique<Directory>();
         auto& directory = *child;
         directory.parent = &current;
         current.directories.emplace_back(std::move(child));
-        LoadDirectory(directory, metadata.first_child_directory_offset);
+        child_directory_offset = LoadDirectory(directory, child_directory_offset);
     }
 
-    if (metadata.next_sibling_offset != 0xFFFFFFFF) {
-        auto sibling = std::make_unique<Directory>();
-        auto& directory = *sibling;
-        directory.parent = current.parent;
-        current.parent->directories.emplace_back(std::move(sibling));
-        LoadDirectory(directory, metadata.next_sibling_offset);
-    }
+    return metadata.next_sibling_offset;
 }
 
-void LayeredFS::LoadFile(Directory& parent, u32 offset) {
+u32 LayeredFS::LoadFile(Directory& parent, u32 offset) {
     FileMetadata metadata;
     romfs->ReadFile(header.file_metadata_table.offset + offset, sizeof(metadata),
                     reinterpret_cast<u8*>(&metadata));
@@ -129,9 +125,7 @@ void LayeredFS::LoadFile(Directory& parent, u32 offset) {
     file_path_map.emplace(file->path, file.get());
     parent.files.emplace_back(std::move(file));
 
-    if (metadata.next_sibling_offset != 0xFFFFFFFF) {
-        LoadFile(parent, metadata.next_sibling_offset);
-    }
+    return metadata.next_sibling_offset;
 }
 
 std::string LayeredFS::ReadName(u32 offset, u32 name_length) {
@@ -150,45 +144,45 @@ void LayeredFS::LoadRelocations() {
         return;
     }
 
-    const FileUtil::DirectoryEntryCallable callback = [this,
-                                                       &callback](u64* /*num_entries_out*/,
-                                                                  const std::string& directory,
-                                                                  const std::string& virtual_name) {
-        auto* parent = directory_path_map.at(directory.substr(patch_path.size() - 1));
+    const FileUtil::DirectoryEntryCallable callback =
+        [this, &callback]([[maybe_unused]] u64* num_entries_out, const std::string& directory,
+                          const std::string& virtual_name) {
+            auto* parent = directory_path_map.at(directory.substr(patch_path.size() - 1));
 
-        if (FileUtil::IsDirectory(directory + virtual_name + DIR_SEP)) {
-            const auto path = (directory + virtual_name + DIR_SEP).substr(patch_path.size() - 1);
-            if (!directory_path_map.count(path)) { // Add this directory
-                auto directory = std::make_unique<Directory>();
-                directory->name = virtual_name;
-                directory->path = path;
-                directory->parent = parent;
-                directory_path_map.emplace(path, directory.get());
-                parent->directories.emplace_back(std::move(directory));
-                LOG_INFO(Service_FS, "LayeredFS created directory {}", path);
+            if (FileUtil::IsDirectory(directory + virtual_name + DIR_SEP)) {
+                const auto path =
+                    (directory + virtual_name + DIR_SEP).substr(patch_path.size() - 1);
+                if (!directory_path_map.count(path)) { // Add this directory
+                    auto child_dir = std::make_unique<Directory>();
+                    child_dir->name = virtual_name;
+                    child_dir->path = path;
+                    child_dir->parent = parent;
+                    directory_path_map.emplace(path, child_dir.get());
+                    parent->directories.emplace_back(std::move(child_dir));
+                    LOG_INFO(Service_FS, "LayeredFS created directory {}", path);
+                }
+                return FileUtil::ForeachDirectoryEntry(nullptr, directory + virtual_name + DIR_SEP,
+                                                       callback);
             }
-            return FileUtil::ForeachDirectoryEntry(nullptr, directory + virtual_name + DIR_SEP,
-                                                   callback);
-        }
 
-        const auto path = (directory + virtual_name).substr(patch_path.size() - 1);
-        if (!file_path_map.count(path)) { // Newly created file
-            auto file = std::make_unique<File>();
-            file->name = virtual_name;
-            file->path = path;
-            file->parent = parent;
-            file_path_map.emplace(path, file.get());
-            parent->files.emplace_back(std::move(file));
-            LOG_INFO(Service_FS, "LayeredFS created file {}", path);
-        }
+            const auto path = (directory + virtual_name).substr(patch_path.size() - 1);
+            if (!file_path_map.count(path)) { // Newly created file
+                auto file = std::make_unique<File>();
+                file->name = virtual_name;
+                file->path = path;
+                file->parent = parent;
+                file_path_map.emplace(path, file.get());
+                parent->files.emplace_back(std::move(file));
+                LOG_INFO(Service_FS, "LayeredFS created file {}", path);
+            }
 
-        auto* file = file_path_map.at(path);
-        file->relocation.type = 1;
-        file->relocation.replace_file_path = directory + virtual_name;
-        file->relocation.size = FileUtil::GetSize(directory + virtual_name);
-        LOG_INFO(Service_FS, "LayeredFS replacement file in use for {}", path);
-        return true;
-    };
+            auto* file = file_path_map.at(path);
+            file->relocation.type = 1;
+            file->relocation.replace_file_path = directory + virtual_name;
+            file->relocation.size = FileUtil::GetSize(directory + virtual_name);
+            LOG_INFO(Service_FS, "LayeredFS replacement file in use for {}", path);
+            return true;
+        };
 
     FileUtil::ForeachDirectoryEntry(nullptr, patch_path, callback);
 }
@@ -275,7 +269,7 @@ void LayeredFS::LoadExtRelocations() {
     }
 }
 
-std::size_t GetNameSize(const std::string& name) {
+static std::size_t GetNameSize(const std::string& name) {
     std::u16string u16name = Common::UTF8ToUTF16(name);
     return Common::AlignUp(u16name.size() * 2, 4);
 }
@@ -310,7 +304,7 @@ void LayeredFS::PrepareBuild(Directory& current) {
 }
 
 // Implementation from 3dbrew
-u32 CalcHash(const std::string& name, u32 parent_offset) {
+static u32 CalcHash(const std::string& name, u32 parent_offset) {
     u32 hash = parent_offset ^ 123456789;
     std::u16string u16name = Common::UTF8ToUTF16(name);
     for (char16_t c : u16name) {
@@ -320,7 +314,7 @@ u32 CalcHash(const std::string& name, u32 parent_offset) {
     return hash;
 }
 
-std::size_t WriteName(u8* dest, std::u16string name) {
+static std::size_t WriteName(u8* dest, std::u16string name) {
     const auto buffer_size = Common::AlignUp(name.size() * 2, 4);
     std::vector<u16_le> buffer(buffer_size / 2);
     std::transform(name.begin(), name.end(), buffer.begin(), [](char16_t character) {
@@ -431,7 +425,7 @@ void LayeredFS::BuildFiles() {
 }
 
 // Implementation from 3dbrew
-std::size_t GetHashTableSize(std::size_t entry_count) {
+static std::size_t GetHashTableSize(std::size_t entry_count) {
     if (entry_count < 3) {
         return 3;
     } else if (entry_count < 19) {

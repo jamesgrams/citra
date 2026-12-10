@@ -7,13 +7,15 @@
 #include <iterator>
 #include <mutex>
 #include <numeric>
+#include <sstream>
 #include <thread>
 #include <fmt/chrono.h>
 #include <fmt/format.h>
 #include "common/file_util.h"
-#include "core/hw/gpu.h"
+#include "common/settings.h"
+#include "core/core_timing.h"
 #include "core/perf_stats.h"
-#include "core/settings.h"
+#include "video_core/gpu.h"
 
 using namespace std::chrono_literals;
 using DoubleSecs = std::chrono::duration<double, std::chrono::seconds::period>;
@@ -46,13 +48,13 @@ PerfStats::~PerfStats() {
 }
 
 void PerfStats::BeginSystemFrame() {
-    std::lock_guard lock{object_mutex};
+    std::scoped_lock lock{object_mutex};
 
     frame_begin = Clock::now();
 }
 
 void PerfStats::EndSystemFrame() {
-    std::lock_guard lock{object_mutex};
+    std::scoped_lock lock{object_mutex};
 
     auto frame_end = Clock::now();
     const auto frame_time = frame_end - frame_begin;
@@ -68,24 +70,25 @@ void PerfStats::EndSystemFrame() {
 }
 
 void PerfStats::EndGameFrame() {
-    std::lock_guard lock{object_mutex};
+    std::scoped_lock lock{object_mutex};
 
     game_frames += 1;
 }
 
-double PerfStats::GetMeanFrametime() {
-    std::lock_guard lock{object_mutex};
+double PerfStats::GetMeanFrametime() const {
+    std::scoped_lock lock{object_mutex};
 
     if (current_index <= IgnoreFrames) {
         return 0;
     }
+
     const double sum = std::accumulate(perf_history.begin() + IgnoreFrames,
-                                       perf_history.begin() + current_index, 0);
-    return sum / (current_index - IgnoreFrames);
+                                       perf_history.begin() + current_index, 0.0);
+    return sum / static_cast<double>(current_index - IgnoreFrames);
 }
 
 PerfStats::Results PerfStats::GetAndResetStats(microseconds current_system_time_us) {
-    std::lock_guard lock(object_mutex);
+    std::scoped_lock lock{object_mutex};
 
     const auto now = Clock::now();
     // Walltime elapsed since stats were reset
@@ -93,12 +96,11 @@ PerfStats::Results PerfStats::GetAndResetStats(microseconds current_system_time_
 
     const auto system_us_per_second = (current_system_time_us - reset_point_system_us) / interval;
 
-    Results results{};
-    results.system_fps = static_cast<double>(system_frames) / interval;
-    results.game_fps = static_cast<double>(game_frames) / interval;
-    results.frametime = duration_cast<DoubleSecs>(accumulated_frametime).count() /
-                        static_cast<double>(system_frames);
-    results.emulation_speed = system_us_per_second.count() / 1'000'000.0;
+    last_stats.system_fps = static_cast<double>(system_frames) / interval;
+    last_stats.game_fps = static_cast<double>(game_frames) / interval;
+    last_stats.frametime = duration_cast<DoubleSecs>(accumulated_frametime).count() /
+                           static_cast<double>(system_frames);
+    last_stats.emulation_speed = system_us_per_second.count() / 1'000'000.0;
 
     // Reset counters
     reset_point = now;
@@ -107,13 +109,19 @@ PerfStats::Results PerfStats::GetAndResetStats(microseconds current_system_time_
     system_frames = 0;
     game_frames = 0;
 
-    return results;
+    return last_stats;
 }
 
-double PerfStats::GetLastFrameTimeScale() {
-    std::lock_guard lock{object_mutex};
+PerfStats::Results PerfStats::GetLastStats() {
+    std::scoped_lock lock{object_mutex};
 
-    constexpr double FRAME_LENGTH = 1.0 / GPU::SCREEN_REFRESH_RATE;
+    return last_stats;
+}
+
+double PerfStats::GetLastFrameTimeScale() const {
+    std::scoped_lock lock{object_mutex};
+
+    constexpr double FRAME_LENGTH = 1.0 / SCREEN_REFRESH_RATE;
     return duration_cast<DoubleSecs>(previous_frame_length).count() / FRAME_LENGTH;
 }
 
@@ -133,12 +141,12 @@ void FrameLimiter::DoFrameLimiting(microseconds current_system_time_us) {
         return;
     }
 
-    if (!Settings::values.use_frame_limit) {
+    auto now = Clock::now();
+    double sleep_scale = Settings::values.frame_limit.GetValue() / 100.0;
+
+    if (Settings::values.frame_limit.GetValue() == 0) {
         return;
     }
-
-    auto now = Clock::now();
-    double sleep_scale = Settings::values.frame_limit / 100.0;
 
     // Max lag caused by slow frames. Shouldn't be more than the length of a frame at the current
     // speed percent or it will clamp too much and prevent this from properly limiting to that
@@ -161,6 +169,10 @@ void FrameLimiter::DoFrameLimiting(microseconds current_system_time_us) {
 
     previous_system_time_us = current_system_time_us;
     previous_walltime = now;
+}
+
+bool FrameLimiter::IsFrameAdvancing() const {
+    return frame_advancing_enabled;
 }
 
 void FrameLimiter::SetFrameAdvancing(bool value) {
