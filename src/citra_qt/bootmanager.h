@@ -147,10 +147,6 @@ public:
     bool event(QEvent* event) override;
 
     void focusOutEvent(QFocusEvent* event) override;
-    void focusInEvent(QFocusEvent* event) override;
-    bool HasFocus() const {
-        return has_focus;
-    }
 
     bool InitRenderTarget(bool allow_software_fallback = false);
 
@@ -211,7 +207,6 @@ private:
     QImage screenshot_image;
     QByteArray geometry;
     bool first_frame = false;
-    bool has_focus = false;
 
 protected:
     void showEvent(QShowEvent* event) override;

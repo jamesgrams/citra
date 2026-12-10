@@ -644,6 +644,13 @@ void GMainWindow::InitializeHotkeys() {
     link_action_shortcut(ui->action_Show_Status_Bar, QStringLiteral("Toggle Status Bar"));
     link_action_shortcut(ui->action_Fullscreen, fullscreen);
     link_action_shortcut(ui->action_Capture_Screenshot, QStringLiteral("Capture Screenshot"));
+    // A detached render widget is a top-level window with its own shortcut scope.
+    auto* screenshot = ui->action_Capture_Screenshot;
+    if (screenshot->shortcutContext() == Qt::WidgetWithChildrenShortcut) {
+        screenshot->setShortcutContext(Qt::WindowShortcut);
+    }
+    render_window->addAction(screenshot);
+    secondary_window->addAction(screenshot);
     link_action_shortcut(ui->action_Screen_Layout_Swap_Screens, swap_screens);
     link_action_shortcut(ui->action_Screen_Layout_Upright_Screens, rotate_screens);
     link_action_shortcut(ui->action_Enable_Frame_Advancing,
@@ -2419,7 +2426,7 @@ void GMainWindow::OnCaptureScreenshot() {
         QDateTime::currentDateTime().toString(QStringLiteral("dd.MM.yy_hh.mm.ss.z")).toStdString();
     path.append(fmt::format("/{}_{}.png", filename, timestamp));
 
-    auto* const screenshot_window = secondary_window->HasFocus() ? secondary_window : render_window;
+    auto* const screenshot_window = secondary_window->isActiveWindow() ? secondary_window : render_window;
     screenshot_window->CaptureScreenshot(UISettings::values.screenshot_resolution_factor.GetValue(),
                                          QString::fromStdString(path));
     OnStartGame();

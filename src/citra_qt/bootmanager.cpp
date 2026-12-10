@@ -628,12 +628,6 @@ void GRenderWindow::focusOutEvent(QFocusEvent* event) {
     if (auto* keyboard = InputCommon::GetKeyboard(); keyboard) {
         keyboard->ReleaseAllKeys();
     }
-    has_focus = false;
-}
-
-void GRenderWindow::focusInEvent(QFocusEvent* event) {
-    QWidget::focusInEvent(event);
-    has_focus = true;
 }
 
 void GRenderWindow::resizeEvent(QResizeEvent* event) {
