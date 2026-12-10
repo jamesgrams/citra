@@ -263,9 +263,6 @@ GMainWindow::GMainWindow(Core::System& system_)
     game_list->LoadCompatibilityList();
     game_list->PopulateAsync(UISettings::values.game_dirs);
 
-    // Show one-time "callout" messages to the user
-    ShowTelemetryCallout();
-
     mouse_hide_timer.setInterval(default_mouse_timeout);
     connect(&mouse_hide_timer, &QTimer::timeout, this, &GMainWindow::HideMouseCursor);
     connect(ui->menubar, &QMenuBar::hovered, this, &GMainWindow::OnMouseActivity);
@@ -300,6 +297,7 @@ GMainWindow::GMainWindow(Core::System& system_)
 
     QStringList args = QApplication::arguments();
     if (args.size() < 2) {
+        ShowTelemetryCallout();
         return;
     }
 
@@ -343,6 +341,8 @@ GMainWindow::GMainWindow(Core::System& system_)
 
     if (!game_path.isEmpty()) {
         BootGame(game_path);
+    } else {
+        ShowTelemetryCallout();
     }
 }
 
@@ -1173,7 +1173,8 @@ bool GMainWindow::LoadROM(const QString& filename) {
         ShutdownGame();
     }
 
-    if (!render_window->InitRenderTarget() || !secondary_window->InitRenderTarget()) {
+    const bool direct_launch = !launch_screenshot_path.isEmpty();
+    if (!render_window->InitRenderTarget(direct_launch) || !secondary_window->InitRenderTarget(direct_launch)) {
         LOG_CRITICAL(Frontend, "Failed to initialize render targets!");
         return false;
     }

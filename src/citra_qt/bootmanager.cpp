@@ -340,10 +340,12 @@ struct SoftwareRenderWidget : public RenderWidget {
             return;
         }
 
-        using VideoCore::ScreenId;
-
-        const auto layout{Layout::DefaultFrameLayout(width(), height(), false, false)};
         QPainter painter(this);
+        DrawScreens(painter, Layout::DefaultFrameLayout(width(), height(), false, false));
+    }
+
+    void DrawScreens(QPainter& painter, const Layout::FramebufferLayout& layout) {
+        using VideoCore::ScreenId;
 
         const auto draw_screen = [&](ScreenId screen_id) {
             const auto rect =
@@ -353,13 +355,13 @@ struct SoftwareRenderWidget : public RenderWidget {
             painter.drawImage(rect.left, rect.top, screen);
         };
 
-        painter.fillRect(rect(), qRgb(Settings::values.bg_red.GetValue() * 255,
+        painter.fillRect(0, 0, layout.width, layout.height, qRgb(Settings::values.bg_red.GetValue() * 255,
                                       Settings::values.bg_green.GetValue() * 255,
                                       Settings::values.bg_blue.GetValue() * 255));
-        draw_screen(ScreenId::TopLeft);
-        draw_screen(ScreenId::Bottom);
-
-        painter.end();
+        if (layout.top_screen_enabled)
+            draw_screen(ScreenId::TopLeft);
+        if (layout.bottom_screen_enabled)
+            draw_screen(ScreenId::Bottom);
     }
 
     void paintEvent(QPaintEvent* event) override {
@@ -629,7 +631,7 @@ void GRenderWindow::resizeEvent(QResizeEvent* event) {
     OnFramebufferSizeChanged();
 }
 
-bool GRenderWindow::InitRenderTarget() {
+bool GRenderWindow::InitRenderTarget(bool allow_software_fallback) {
     {
         // Create a dummy render widget so that Qt
         // places the render window at the correct position.
@@ -637,6 +639,23 @@ bool GRenderWindow::InitRenderTarget() {
     }
 
     first_frame = false;
+
+#if defined(ENABLE_OPENGL) && defined(ENABLE_SOFTWARE_RENDERER)
+    if (allow_software_fallback && !is_secondary &&
+        Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::OpenGL) {
+        // Some drivers return a valid context at a lower version than the one requested.
+        const bool gles = Settings::values.use_gles.GetValue();
+        auto context = CreateQOpenGLContext(gles);
+        if (!context)
+            context = CreateQOpenGLContext(!gles);
+        if (!context || context->format().version() <
+                            (context->isOpenGLES() ? qMakePair(3, 2) : qMakePair(4, 3))) {
+            LOG_INFO(Frontend, "Using the software renderer for this game on the current display");
+            Settings::values.graphics_api.SetGlobal(false);
+            Settings::values.graphics_api.SetValue(Settings::GraphicsAPI::Software);
+        }
+    }
+#endif
 
     const auto graphics_api = Settings::values.graphics_api.GetValue();
     switch (graphics_api) {
@@ -710,6 +729,18 @@ void GRenderWindow::CaptureScreenshot(u32 res_scale, const QString& screenshot_p
 
     const auto layout{Layout::FrameLayoutFromResolutionScale(res_scale, is_secondary)};
     screenshot_image = QImage(QSize(layout.width, layout.height), QImage::Format_RGB32);
+#ifdef ENABLE_SOFTWARE_RENDERER
+    if (Settings::values.graphics_api.GetValue() == Settings::GraphicsAPI::Software) {
+        // The software backend presents through QWidget and has no GPU readback queue.
+        auto* widget = static_cast<SoftwareRenderWidget*>(child_widget);
+        QPainter painter(&screenshot_image);
+        widget->DrawScreens(painter, layout);
+        painter.end();
+        if (!screenshot_image.save(screenshot_path))
+            LOG_ERROR(Frontend, "Failed to save screenshot to {}", screenshot_path.toStdString());
+        return;
+    }
+#endif
     renderer.RequestScreenshot(
         screenshot_image.bits(),
         [this, screenshot_path](bool invert_y) {
