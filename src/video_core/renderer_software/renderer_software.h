@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include "video_core/renderer_base.h"
 #include "video_core/renderer_software/sw_rasterizer.h"
 
@@ -29,7 +31,8 @@ public:
         return &rasterizer;
     }
 
-    [[nodiscard]] const ScreenInfo& Screen(VideoCore::ScreenId id) const noexcept {
+    [[nodiscard]] ScreenInfo Screen(VideoCore::ScreenId id) const {
+        std::scoped_lock lock{screen_mutex};
         return screen_infos[static_cast<u32>(id)];
     }
 
@@ -45,7 +48,9 @@ private:
     Memory::MemorySystem& memory;
     Pica::PicaCore& pica;
     RasterizerSoftware rasterizer;
+    mutable std::mutex screen_mutex;
     std::array<ScreenInfo, 3> screen_infos{};
+    ScreenInfo next_screen{};
 };
 
 } // namespace SwRenderer

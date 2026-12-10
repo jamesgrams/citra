@@ -37,7 +37,7 @@ void RendererSoftware::PrepareRenderTarget() {
 void RendererSoftware::LoadFBToScreenInfo(int i) {
     const u32 fb_id = i == 2 ? 1 : 0;
     const auto& framebuffer = pica.regs.framebuffer_config[fb_id];
-    auto& info = screen_infos[i];
+    auto& info = next_screen;
 
     const PAddr framebuffer_addr =
         framebuffer.active_fb == 0 ? framebuffer.address_left1 : framebuffer.address_left2;
@@ -51,7 +51,7 @@ void RendererSoftware::LoadFBToScreenInfo(int i) {
 
     for (u32 y = 0; y < info.height; y++) {
         for (u32 x = 0; x < info.width; x++) {
-            const u8* pixel = framebuffer_data + (y * pixel_stride + pixel_stride - x) * bpp;
+            const u8* pixel = framebuffer_data + (y * pixel_stride + pixel_stride - 1 - x) * bpp;
             const Common::Vec4 color = [&] {
                 switch (framebuffer.color_format) {
                 case Pica::PixelFormat::RGBA8:
@@ -72,6 +72,8 @@ void RendererSoftware::LoadFBToScreenInfo(int i) {
             std::memcpy(dest, color.AsArray(), sizeof(color));
         }
     }
+    std::scoped_lock lock{screen_mutex};
+    std::swap(screen_infos[i], next_screen);
 }
 
 } // namespace SwRenderer

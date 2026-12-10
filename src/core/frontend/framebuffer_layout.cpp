@@ -11,6 +11,8 @@
 
 namespace Layout {
 
+static constexpr float HYBRID_SCREEN_PROPORTION = 2.25f;
+
 static constexpr float TOP_SCREEN_ASPECT_RATIO =
     static_cast<float>(Core::kScreenTopHeight) / Core::kScreenTopWidth;
 static constexpr float BOT_SCREEN_ASPECT_RATIO =
@@ -300,7 +302,7 @@ FramebufferLayout HybridScreenLayout(u32 width, u32 height, bool swapped, bool u
     // and make a bar on the right side with 1x width top screen and 1.25x width bottom screen
     // To do that, find the total emulation box and maximize that based on window size
     const float window_aspect_ratio = static_cast<float>(height) / width;
-    const float scale_factor = 2.25f;
+    const float scale_factor = HYBRID_SCREEN_PROPORTION;
 
     float main_screen_aspect_ratio = TOP_SCREEN_ASPECT_RATIO;
     float hybrid_area_aspect_ratio = 27.f / 65;
@@ -412,7 +414,7 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
     case Settings::LayoutOption::SeparateWindows:
 #endif
     {
-        const bool swap_screens = is_secondary || Settings::values.swap_screen.GetValue();
+        const bool swap_screens = is_secondary != Settings::values.swap_screen.GetValue();
         if (swap_screens) {
             width = Core::kScreenBottomWidth * res_scale;
             height = Core::kScreenBottomHeight * res_scale;
@@ -448,6 +450,19 @@ FramebufferLayout FrameLayoutFromResolutionScale(u32 res_scale, bool is_secondar
                                 Settings::values.upright_screen.GetValue(),
                                 Settings::values.large_screen_proportion.GetValue(),
                                 VerticalAlignment::Bottom);
+
+    case Settings::LayoutOption::HybridScreen: {
+        const bool swapped = Settings::values.swap_screen.GetValue();
+        const bool upright = Settings::values.upright_screen.GetValue();
+        const u32 main_width = swapped ? Core::kScreenBottomWidth : Core::kScreenTopWidth;
+        width = static_cast<int>(std::round(
+            (main_width + Core::kScreenTopWidth / HYBRID_SCREEN_PROPORTION) * res_scale));
+        height = Core::kScreenTopHeight * res_scale;
+        if (upright) {
+            std::swap(width, height);
+        }
+        return HybridScreenLayout(width, height, swapped, upright);
+    }
 
     case Settings::LayoutOption::SideScreen:
         width = (Core::kScreenTopWidth + Core::kScreenBottomWidth) * res_scale;

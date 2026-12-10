@@ -330,38 +330,57 @@ public:
 #ifdef ENABLE_SOFTWARE_RENDERER
 struct SoftwareRenderWidget : public RenderWidget {
     explicit SoftwareRenderWidget(GRenderWindow* parent, Core::System& system_)
-        : RenderWidget(parent), system(system_) {}
+        : RenderWidget(parent), render_window(*parent), system(system_) {}
 
     void Present() {
-        if (!isVisible()) {
-            return;
-        }
-        if (!system.IsPoweredOn()) {
+        if (!isVisible() || !system.IsPoweredOn()) {
             return;
         }
 
+        const auto& layout = render_window.GetFramebufferLayout();
         QPainter painter(this);
-        DrawScreens(painter, Layout::DefaultFrameLayout(width(), height(), false, false));
+        painter.setWindow(0, 0, layout.width, layout.height);
+        DrawScreens(painter, layout);
     }
 
     void DrawScreens(QPainter& painter, const Layout::FramebufferLayout& layout) {
         using VideoCore::ScreenId;
-
-        const auto draw_screen = [&](ScreenId screen_id) {
-            const auto rect =
-                screen_id == ScreenId::TopLeft ? layout.top_screen : layout.bottom_screen;
-            const QImage screen =
-                LoadFramebuffer(screen_id).scaled(rect.GetWidth(), rect.GetHeight());
-            painter.drawImage(rect.left, rect.top, screen);
+        const auto& renderer = static_cast<SwRenderer::RendererSoftware&>(system.GPU().Renderer());
+        const auto draw_screen = [&](ScreenId id, const Common::Rectangle<u32>& rect) {
+            const auto frame = renderer.Screen(id);
+            if (frame.pixels.empty()) {
+                return;
+            }
+            QImage image(frame.pixels.data(), frame.height, frame.width, QImage::Format_RGBA8888);
+            if (!layout.is_rotated) {
+                image = image.transformed(QTransform().rotate(-90));
+            }
+            painter.drawImage(QRect(rect.left, rect.top, rect.GetWidth(), rect.GetHeight()), image);
         };
+        painter.fillRect(0, 0, layout.width, layout.height,
+                         qRgb(Settings::values.bg_red.GetValue() * 255,
+                              Settings::values.bg_green.GetValue() * 255,
+                              Settings::values.bg_blue.GetValue() * 255));
 
-        painter.fillRect(0, 0, layout.width, layout.height, qRgb(Settings::values.bg_red.GetValue() * 255,
-                                      Settings::values.bg_green.GetValue() * 255,
-                                      Settings::values.bg_blue.GetValue() * 255));
-        if (layout.top_screen_enabled)
-            draw_screen(ScreenId::TopLeft);
-        if (layout.bottom_screen_enabled)
-            draw_screen(ScreenId::Bottom);
+        const bool swap = Settings::values.swap_screen.GetValue();
+        if (swap && layout.bottom_screen_enabled) {
+            draw_screen(ScreenId::Bottom, layout.bottom_screen);
+        } else if (!swap && layout.top_screen_enabled) {
+            draw_screen(ScreenId::TopLeft, layout.top_screen);
+        }
+        painter.save();
+        if (Settings::values.custom_layout) {
+            painter.setOpacity(Settings::values.custom_second_layer_opacity.GetValue() / 100.0);
+        }
+        if (swap && layout.top_screen_enabled) {
+            draw_screen(ScreenId::TopLeft, layout.top_screen);
+        } else if (!swap && layout.bottom_screen_enabled) {
+            draw_screen(ScreenId::Bottom, layout.bottom_screen);
+        }
+        painter.restore();
+        if (layout.additional_screen_enabled) {
+            draw_screen(swap ? ScreenId::Bottom : ScreenId::TopLeft, layout.additional_screen);
+        }
     }
 
     void paintEvent(QPaintEvent* event) override {
@@ -369,17 +388,8 @@ struct SoftwareRenderWidget : public RenderWidget {
         update();
     }
 
-    QImage LoadFramebuffer(VideoCore::ScreenId screen_id) {
-        const auto& renderer = static_cast<SwRenderer::RendererSoftware&>(system.GPU().Renderer());
-        const auto& info = renderer.Screen(screen_id);
-        const int width = static_cast<int>(info.width);
-        const int height = static_cast<int>(info.height);
-        QImage image{height, width, QImage::Format_RGBA8888};
-        std::memcpy(image.bits(), info.pixels.data(), info.pixels.size());
-        return image;
-    }
-
 private:
+    GRenderWindow& render_window;
     Core::System& system;
 };
 #endif
